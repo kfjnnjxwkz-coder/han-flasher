@@ -14,13 +14,13 @@
         <span class="brand-mark">H</span>
         <span><strong>HAN</strong><small>ESP32 FLASHER</small></span>
       </a>
-      <span class="version">V0.2.0 · INITIAL INSTALLATION</span>
+      <span class="version">V0.3.0 · INITIAL INSTALLATION</span>
     </header>
 
     <section class="hero">
       <p class="eyebrow">ROBO DOG · ESP32-WROOM-32</p>
       <h1>Han Flasher</h1>
-      <p class="intro">Firmware installieren und aktualisieren – direkt im Browser über USB.</p>
+      <p class="intro">Firmware installieren, aktualisieren und WLAN einrichten – direkt im Browser über USB.</p>
       <div class="statusline">
         <span class="status-dot" id="connectionDot"></span>
         <span id="connectionLabel">Noch nicht mit Han verbunden</span>
@@ -32,9 +32,10 @@
         <div><span class="step">01</span><h2>USB-Verbindung</h2></div>
         <span class="tag">WEB SERIAL</span>
       </div>
-      <p>Verbinde Han mit einem USB-Datenkabel und wähle anschließend den passenden seriellen Port aus.</p>
+      <p>Verbinde Han mit einem USB-Datenkabel. Für die WLAN-Einrichtung wird Han im normalen Betriebsmodus verbunden. Für eine Neuinstallation wechselst du anschließend ausdrücklich in den Bootloader.</p>
       <div class="actions">
-        <button class="button primary" id="connectButton">ESP32 verbinden</button>
+        <button class="button primary" id="connectButton">Han verbinden (USB)</button>
+        <button class="button secondary" id="bootloaderButton" disabled>Bootloader-Modus</button>
         <button class="button secondary" id="disconnectButton" disabled>Trennen</button>
       </div>
       <p class="hint" id="browserSupport">Prüfe Browser-Unterstützung …</p>
@@ -54,7 +55,7 @@
           <li>WLAN-Zugangsdaten anschließend übertragen</li>
         </ul>
         <button class="button danger" id="firstInstallButton" disabled>Erstinstallation starten</button>
-        <p class="hint">Wird erst nach erkannter ESP32-Hardware mit 4 MB Flash freigegeben. Vor dem Löschen werden alle fünf Dateien geprüft und eine Bestätigung eingeholt.</p>
+        <p class="hint">Dafür muss Han im Bootloader-Modus verbunden sein. Vor dem Löschen werden alle fünf Dateien geprüft und eine Bestätigung eingeholt.</p>
       </article>
 
       <article class="panel mode-card">
@@ -69,13 +70,35 @@
           <li>Nur der inaktive OTA-App-Slot darf beschrieben werden</li>
         </ul>
         <button class="button muted" disabled>Update noch gesperrt</button>
-        <p class="hint">Der aktive OTA-Slot und das Boot-Verhalten müssen zuerst anhand der Han-Firmware geprüft werden. So vermeiden wir ein Update in den falschen App-Bereich.</p>
+        <p class="hint">Der aktive OTA-Slot und das Boot-Verhalten müssen zuerst anhand der Han-Firmware geprüft werden.</p>
       </article>
+    </section>
+
+    <section class="panel wifi-panel">
+      <div class="panel-heading">
+        <div><span class="step">04</span><h2>WLAN einrichten</h2></div>
+        <span class="tag">USB-PROVISIONING</span>
+      </div>
+      <p>Trage hier die Zugangsdaten deines Heim-WLANs ein. Die Übertragung erfolgt direkt über USB an Han – du musst dich dafür nicht mit dem Hotspot RoboDog verbinden.</p>
+      <div class="form-grid">
+        <label class="field" for="wifiSsid">
+          <span>WLAN-Name (SSID)</span>
+          <input id="wifiSsid" name="wifiSsid" type="text" maxlength="32" autocomplete="off" placeholder="Name deines WLANs" disabled>
+        </label>
+        <label class="field" for="wifiPassword">
+          <span>WLAN-Passwort</span>
+          <input id="wifiPassword" name="wifiPassword" type="password" maxlength="63" autocomplete="new-password" placeholder="WLAN-Passwort" disabled>
+        </label>
+      </div>
+      <div class="actions wifi-actions">
+        <button class="button primary" id="provisionWifiButton" disabled>WLAN-Zugangsdaten übertragen</button>
+      </div>
+      <p class="hint" id="wifiStatus" aria-live="polite">Bitte Han zuerst im normalen Betriebsmodus per USB verbinden.</p>
     </section>
 
     <section class="panel log-panel">
       <div class="panel-heading">
-        <div><span class="step">04</span><h2>Protokoll</h2></div>
+        <div><span class="step">05</span><h2>Protokoll</h2></div>
         <button class="text-button" id="clearLogButton">Löschen</button>
       </div>
       <pre id="logOutput" aria-live="polite">Han Flasher bereit.
