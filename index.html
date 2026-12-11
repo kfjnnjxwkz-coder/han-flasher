@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>Han Flasher</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Han Flasher Startseite">
+        <span class="brand-mark">H</span>
+        <span><strong>HAN</strong><small>ESP32 FLASHER</small></span>
+      </a>
+      <span class="version">V0.1.0 · INITIAL SETUP</span>
+    </header>
+
+    <section class="hero">
+      <p class="eyebrow">ROBO DOG · ESP32-WROOM-32</p>
+      <h1>Han Flasher</h1>
+      <p class="intro">Firmware installieren und aktualisieren – direkt im Browser über USB.</p>
+      <div class="statusline">
+        <span class="status-dot" id="connectionDot"></span>
+        <span id="connectionLabel">Noch nicht mit Han verbunden</span>
+      </div>
+    </section>
+
+    <section class="panel connection-panel">
+      <div class="panel-heading">
+        <div><span class="step">01</span><h2>USB-Verbindung</h2></div>
+        <span class="tag">WEB SERIAL</span>
+      </div>
+      <p>Verbinde Han mit einem USB-Datenkabel und wähle anschließend den passenden seriellen Port aus.</p>
+      <div class="actions">
+        <button class="button primary" id="connectButton">ESP32 verbinden</button>
+        <button class="button secondary" id="disconnectButton" disabled>Trennen</button>
+      </div>
+      <p class="hint" id="browserSupport">Prüfe Browser-Unterstützung …</p>
+    </section>
+
+    <section class="cards">
+      <article class="panel mode-card">
+        <div class="panel-heading">
+          <div><span class="step">02</span><h2>Erstinstallation</h2></div>
+          <span class="tag warning">WERKSEINRICHTUNG</span>
+        </div>
+        <p>Komplette Neuinstallation für einen bisher nicht eingerichteten oder bewusst zurückgesetzten Han.</p>
+        <ul>
+          <li>Flash-Speicher vollständig löschen</li>
+          <li>Bootloader und Partitionstabelle schreiben</li>
+          <li>Firmware und LittleFS installieren</li>
+          <li>WLAN-Zugangsdaten anschließend übertragen</li>
+        </ul>
+        <button class="button muted" disabled>Erstinstallation – noch nicht verfügbar</button>
+      </article>
+
+      <article class="panel mode-card">
+        <div class="panel-heading">
+          <div><span class="step">03</span><h2>Firmware-Update</h2></div>
+          <span class="tag">DATENERHALT</span>
+        </div>
+        <p>Aktualisiert die Programm-Firmware, ohne gespeicherte Einstellungen zu löschen.</p>
+        <ul>
+          <li>NVS-Einstellungen bleiben erhalten</li>
+          <li>LittleFS-Dateien bleiben erhalten</li>
+          <li>Nur der vorgesehene App-Bereich wird aktualisiert</li>
+        </ul>
+        <button class="button muted" disabled>Update – noch nicht verfügbar</button>
+      </article>
+    </section>
+
+    <section class="panel log-panel">
+      <div class="panel-heading">
+        <div><span class="step">04</span><h2>Protokoll</h2></div>
+        <button class="text-button" id="clearLogButton">Löschen</button>
+      </div>
+      <pre id="logOutput" aria-live="polite">Han Flasher bereit.
+Noch keine Verbindung hergestellt.</pre>
+    </section>
+
+    <footer>
+      <span>Han Flasher · Ein Projekt für RoboDog Han</span>
+      <a href="https://github.com/kfjnnjxwkz-coder/han-flasher" target="_blank" rel="noopener noreferrer">Quellcode auf GitHub</a>
+    </footer>
+  </main>
+  <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>
