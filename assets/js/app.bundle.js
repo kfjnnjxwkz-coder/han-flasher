@@ -10072,12 +10072,12 @@ any other hardware connected to IOs.`);
     let resolvedFlashSize = options.flashSize;
     if (options.flashSize === "detect") {
       this.info("Configuring flash size...");
-      const detectedFlashSize = await this.detectFlashSize();
-      if (!detectedFlashSize) {
+      const detectedFlashSize2 = await this.detectFlashSize();
+      if (!detectedFlashSize2) {
         throw new ESPError("Could not auto-detect Flash size. Set flash size explicitly or check the flash connection.");
       }
-      this.info("Detected flash size set to " + detectedFlashSize);
-      resolvedFlashSize = detectedFlashSize;
+      this.info("Detected flash size set to " + detectedFlashSize2);
+      resolvedFlashSize = detectedFlashSize2;
     }
     if (resolvedFlashSize !== "keep") {
       const flashEnd = this.flashSizeBytes(resolvedFlashSize);
@@ -10307,14 +10307,26 @@ init_rom();
 var connectButton = document.querySelector("#connectButton");
 var disconnectButton = document.querySelector("#disconnectButton");
 var clearLogButton = document.querySelector("#clearLogButton");
+var firstInstallButton = document.querySelector("#firstInstallButton");
 var logOutput = document.querySelector("#logOutput");
 var browserSupport = document.querySelector("#browserSupport");
 var connectionLabel = document.querySelector("#connectionLabel");
 var connectionDot = document.querySelector("#connectionDot");
+var FLASH_IMAGES = [
+  { name: "bootloader.bin", path: "assets/firmware/bootloader.bin", address: 4096, size: 17536 },
+  { name: "partitions.bin", path: "assets/firmware/partitions.bin", address: 32768, size: 3072 },
+  { name: "boot_app0.bin", path: "assets/firmware/boot_app0.bin", address: 57344, size: 8192 },
+  { name: "firmware.bin", path: "assets/firmware/firmware.bin", address: 65536, size: 982224 },
+  { name: "littlefs.bin", path: "assets/firmware/littlefs.bin", address: 3997696, size: 196608 }
+];
+var FLASH_SIZE_BYTES = 4 * 1024 * 1024;
 var serialPort = null;
 var transport = null;
 var esploader = null;
 var isConnecting = false;
+var isFlashing = false;
+var detectedChipName = "";
+var detectedFlashSize = "";
 function log(message) {
   const timestamp = (/* @__PURE__ */ new Date()).toLocaleTimeString("de-DE");
   logOutput.textContent += `
@@ -10325,11 +10337,23 @@ function appendTerminalText(message) {
   logOutput.textContent += message;
   logOutput.scrollTop = logOutput.scrollHeight;
 }
+function isSupportedTarget() {
+  return /^ESP32(?!-(S2|S3|C[0-9]|H[0-9]|P4))/i.test(detectedChipName) && detectedFlashSize === "4MB";
+}
+function updateControls() {
+  const connected = Boolean(serialPort);
+  connectButton.disabled = connected || isConnecting || isFlashing || !("serial" in navigator);
+  disconnectButton.disabled = !connected || isFlashing;
+  firstInstallButton.disabled = !connected || !isSupportedTarget() || isFlashing;
+}
 function setConnectionState(connected, label) {
   connectionDot.classList.toggle("connected", connected);
   connectionLabel.textContent = label;
-  connectButton.disabled = connected || isConnecting || !("serial" in navigator);
-  disconnectButton.disabled = !connected;
+  updateControls();
+}
+function setFlashingState(flashing) {
+  isFlashing = flashing;
+  updateControls();
 }
 var terminal = {
   clean() {
@@ -10342,6 +10366,29 @@ var terminal = {
     appendTerminalText(message);
   }
 };
+async function loadAndValidateImages() {
+  const images = [];
+  for (const item of FLASH_IMAGES) {
+    log(`Lade ${item.name} \u2026`);
+    const url = new URL(item.path, document.baseURI);
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`${item.name}: HTTP ${response.status}`);
+    }
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (data.byteLength !== item.size) {
+      throw new Error(
+        `${item.name}: falsche Dateigr\xF6\xDFe (${data.byteLength} statt ${item.size} Bytes).`
+      );
+    }
+    if (item.address < 0 || item.address + data.byteLength > FLASH_SIZE_BYTES) {
+      throw new Error(`${item.name}: Image liegt au\xDFerhalb des 4-MB-Flash-Speichers.`);
+    }
+    images.push({ data, address: item.address });
+    log(`${item.name}: ${data.byteLength.toLocaleString("de-DE")} Bytes gepr\xFCft.`);
+  }
+  return images;
+}
 if ("serial" in navigator) {
   browserSupport.textContent = "Web Serial wird unterst\xFCtzt. Verwende einen aktuellen Chrome- oder Edge-Browser.";
   log("Web Serial API verf\xFCgbar.");
@@ -10354,7 +10401,7 @@ if ("serial" in navigator) {
 connectButton.addEventListener("click", async () => {
   if (!("serial" in navigator) || isConnecting || serialPort) return;
   isConnecting = true;
-  connectButton.disabled = true;
+  updateControls();
   try {
     log("Bitte den USB-Port von Han ausw\xE4hlen \u2026");
     serialPort = await navigator.serial.requestPort();
@@ -10367,18 +10414,19 @@ connectButton.addEventListener("click", async () => {
       serialOptions: { bufferSize: 65536 }
     });
     log("Verbinde mit dem ESP32-ROM-Bootloader \u2026");
-    const chipName = await esploader.main();
-    let flashSizeLabel = "nicht ermittelt";
-    try {
-      const detectedFlashSize = await esploader.detectFlashSize();
-      if (detectedFlashSize) flashSizeLabel = detectedFlashSize;
-    } catch (error) {
-      log(`Flash-Gr\xF6\xDFe konnte nicht ausgelesen werden: ${error.message}`);
-    }
-    setConnectionState(true, `Erkannt: ${chipName} \xB7 Flash: ${flashSizeLabel}`);
-    log(`Chip erkannt: ${chipName}`);
+    detectedChipName = await esploader.main();
+    detectedFlashSize = await esploader.detectFlashSize() || "";
+    const flashSizeLabel = detectedFlashSize || "nicht ermittelt";
+    setConnectionState(true, `Erkannt: ${detectedChipName} \xB7 Flash: ${flashSizeLabel}`);
+    log(`Chip erkannt: ${detectedChipName}`);
     log(`Flash-Gr\xF6\xDFe: ${flashSizeLabel}`);
-    log("Verbindung erfolgreich. Es wurden keine Flash-Daten gel\xF6scht oder geschrieben.");
+    if (isSupportedTarget()) {
+      log("Zielger\xE4t best\xE4tigt: ESP32 mit 4 MB Flash.");
+      log("Die Erstinstallation ist freigegeben.");
+    } else {
+      log("WARNUNG: Erstinstallation gesperrt. Erwartet wird ein ESP32 (klassisch) mit 4 MB Flash.");
+    }
+    log("Verbindung erfolgreich. Bisher wurden keine Flash-Daten gel\xF6scht oder geschrieben.");
   } catch (error) {
     log(`Verbindungsfehler: ${error.message || error}`);
     if (transport) {
@@ -10390,13 +10438,60 @@ connectButton.addEventListener("click", async () => {
     serialPort = null;
     transport = null;
     esploader = null;
+    detectedChipName = "";
+    detectedFlashSize = "";
     setConnectionState(false, "Noch nicht mit Han verbunden");
   } finally {
     isConnecting = false;
-    connectButton.disabled = Boolean(serialPort) || !("serial" in navigator);
+    updateControls();
+  }
+});
+firstInstallButton.addEventListener("click", async () => {
+  if (!esploader || !serialPort || !isSupportedTarget() || isFlashing) return;
+  setFlashingState(true);
+  try {
+    log("Pr\xFCfe Firmware-Dateien vor dem L\xF6schen des Flash-Speichers \u2026");
+    const fileArray = await loadAndValidateImages();
+    const accepted = window.confirm(
+      "ACHTUNG: Die Erstinstallation l\xF6scht den gesamten Flash-Speicher von Han. WLAN-Zugangsdaten, Kalibrierungswerte und alle LittleFS-Dateien gehen verloren. M\xF6chtest du wirklich fortfahren?"
+    );
+    if (!accepted) {
+      log("Erstinstallation vom Benutzer abgebrochen. Der Flash-Speicher blieb unver\xE4ndert.");
+      return;
+    }
+    log("Best\xE4tigung erhalten. Starte vollst\xE4ndiges L\xF6schen und anschlie\xDFendes Flashen \u2026");
+    const lastProgress = /* @__PURE__ */ new Map();
+    await esploader.writeFlash({
+      fileArray,
+      flashMode: "dio",
+      flashFreq: "40m",
+      flashSize: "4MB",
+      eraseAll: true,
+      compress: true,
+      reportProgress: (fileIndex, written, total) => {
+        const item = FLASH_IMAGES[fileIndex];
+        if (!item || !total) return;
+        const percent = Math.floor(written / total * 100);
+        const milestone = Math.floor(percent / 10) * 10;
+        if (lastProgress.get(fileIndex) !== milestone) {
+          lastProgress.set(fileIndex, milestone);
+          log(`${item.name}: ${Math.min(milestone, 100)} %`);
+        }
+      }
+    });
+    log("Alle f\xFCnf Images wurden geschrieben und per MD5 gepr\xFCft.");
+    log("Starte Han neu \u2026");
+    await esploader.after("hard_reset");
+    log("Erstinstallation abgeschlossen. Als N\xE4chstes k\xF6nnen die WLAN-Zugangsdaten eingerichtet werden.");
+  } catch (error) {
+    log(`FEHLER bei der Erstinstallation: ${error.message || error}`);
+    log("Bitte Han nicht vom USB trennen, solange noch Schreibaktivit\xE4t angezeigt wird.");
+  } finally {
+    setFlashingState(false);
   }
 });
 disconnectButton.addEventListener("click", async () => {
+  if (isFlashing) return;
   try {
     if (transport) {
       await transport.disconnect();
@@ -10408,12 +10503,15 @@ disconnectButton.addEventListener("click", async () => {
     serialPort = null;
     transport = null;
     esploader = null;
+    detectedChipName = "";
+    detectedFlashSize = "";
     setConnectionState(false, "Noch nicht mit Han verbunden");
   }
 });
 clearLogButton.addEventListener("click", () => {
   logOutput.textContent = "Protokoll geleert.";
 });
+updateControls();
 /*! Bundled license information:
 
 pako/dist/pako.esm.mjs:
