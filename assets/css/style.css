@@ -48,6 +48,7 @@ p { color:var(--muted); }
 .button:not(:disabled):hover { transform:translateY(-1px); }
 .button:disabled { opacity:.48; cursor:not-allowed; }
 .primary { background:var(--accent); color:#06231e; }
+.danger { width:100%; margin-top:14px; background:#8b343d; color:#fff1f2; border:1px solid #b44b56; }
 .secondary { background:#25344b; color:var(--text); border:1px solid #3b506b; }
 .muted { width:100%; margin-top:14px; background:#202d42; color:#9aabc2; border:1px solid #34445c; }
 .hint { font-size:13px; margin:14px 0 0; }
