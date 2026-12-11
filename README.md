@@ -75,10 +75,14 @@ An ordinary update must target the inactive slot and preserve NVS and LittleFS. 
 - [x] Implement full erase and write of all five images for first installation
 - [ ] Confirm OTA slot/boot-selection behavior
 - [ ] Implement non-destructive firmware update
-- [ ] Implement USB Wi-Fi provisioning
+- [x] Add USB Wi-Fi provisioning interface and serial protocol workflow
 - [ ] Add cryptographic release manifest for downloaded images
 
 The browser bundle is generated from the pinned npm dependencies by GitHub Actions and committed to the repository so the published page serves it locally.
+
+### USB Wi-Fi provisioning
+
+Connect Han in normal application mode (not the ROM bootloader) and enter the home Wi-Fi SSID and password in the WLAN panel. The browser sends the firmware protocol over the same USB serial port: `WIFI_CONFIG`, waits for `WIFI_READY`, sends `SSID=...`, waits for `SSID_OK`, sends `PASS=...`, waits for `PASS_OK`, then sends `WIFI_SAVE` and waits for `WIFI_SAVED`. The password is not written to the browser log. The browser allows up to 20 seconds for `WIFI_READY` because the firmware may first attempt to reconnect to a previously configured network. The provisioning workflow has been implemented but still requires an end-to-end test against the running Han firmware.
 
 ## Enable GitHub Pages
 
