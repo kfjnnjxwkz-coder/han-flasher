@@ -65,7 +65,7 @@ connectButton.addEventListener("click", async () => {
     log("Bitte den USB-Port von Han auswählen …");
     serialPort = await navigator.serial.requestPort();
 
-    transport = new Transport(serialPort, false);
+    transport = new Transport(serialPort, true);
     esploader = new ESPLoader({
       transport,
       baudrate: 115200,
