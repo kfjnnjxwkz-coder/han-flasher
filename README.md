@@ -56,15 +56,15 @@ A non-destructive update path. It must preserve NVS settings and LittleFS data. 
 - [x] Initial static interface
 - [x] Browser Web Serial capability check
 - [x] Serial port selection and basic open/close
-- [ ] Integrate a pinned esptool-js release
-- [ ] Verify chip identity and flash size before destructive actions
+- [x] Integrate pinned esptool-js 0.7.1 as a locally served browser bundle
+- [x] Detect chip identity and read flash size (read-only)
 - [ ] Implement factory-clean first installation
 - [ ] Confirm OTA slot/boot-selection behavior
 - [ ] Implement non-destructive firmware update
 - [ ] Implement USB Wi-Fi provisioning
 - [ ] Add firmware release manifest and integrity checks
 
-No flashing operation is enabled in the current scaffold.
+The page currently connects to the ESP32 ROM bootloader and reads the chip name and flash size. This is read-only: no erase or flash command is exposed or executed. The browser bundle is generated from the pinned npm dependencies by GitHub Actions and committed to the repository so the published page serves it locally.
 
 ## Enable GitHub Pages
 
