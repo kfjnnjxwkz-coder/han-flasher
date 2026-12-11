@@ -1,0 +1,15 @@
+{
+  "name": "han-flasher",
+  "private": true,
+  "version": "0.1.1",
+  "description": "Browser-based ESP32 installer for RoboDog Han",
+  "scripts": {
+    "build": "esbuild assets/js/app.js --bundle --format=esm --target=es2022 --outfile=assets/js/app.bundle.js"
+  },
+  "dependencies": {
+    "esptool-js": "0.7.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
