@@ -331,7 +331,7 @@ async function waitForExpectedLine(reader, expectedLine, timeoutMs, receiveState
     }
 
     if (result.done) {
-      throw new Error("Die serielle Verbindung wurde während der Kommunikation mit Han geschlossen.");
+      throw new Error("Die serielle Verbindung wurde während der WLAN-Einrichtung geschlossen.");
     }
 
     receiveState.text += receiveState.decoder.decode(result.value, { stream: true });
@@ -347,7 +347,6 @@ async function sendSerialLine(writer, line) {
   log("Browser → ESP: " + (line.startsWith("PASS=") ? "PASS=[verdeckt]" : line));
   await writer.write(new TextEncoder().encode(line + "\n"));
 }
-
 
 function calculateCrc32(data) {
   let crc = 0xFFFFFFFF;
@@ -393,9 +392,10 @@ firmwareUpdateButton.addEventListener("click", async () => {
   setFlashingState(true);
   let reader;
   let writer;
-  let beginCommandSent = false;
+  let updateStarted = false;
   let endCommandSent = false;
   let updateConfirmed = false;
+  let bootConfirmed = false;
   try {
     if (!serialPort.readable || !serialPort.writable) throw new Error("Der serielle USB-Port ist nicht vollständig geöffnet. Bitte erneut verbinden.");
     const { data, crc } = await loadFirmwareForUpdate();
@@ -405,11 +405,11 @@ firmwareUpdateButton.addEventListener("click", async () => {
 
     const crcText = crc.toString(16).padStart(8, "0");
     await sendSerialLine(writer, "FW_BEGIN " + data.byteLength + " " + crcText);
-    beginCommandSent = true;
     await waitForExpectedLine(reader, "FW_READY", 20000, receiveState);
+    updateStarted = true;
     log("Han hat den OTA-Update-Slot vorbereitet. Übertrage Firmware …");
 
-    const chunkSize = 1024;
+    const chunkSize = 4096;
     let lastMilestone = -1;
     for (let offset = 0; offset < data.byteLength; offset += chunkSize) {
       const end = Math.min(offset + chunkSize, data.byteLength);
@@ -431,12 +431,18 @@ firmwareUpdateButton.addEventListener("click", async () => {
     await waitForExpectedLine(reader, "FW_OK", 30000, receiveState);
     updateConfirmed = true;
     log("Han hat das Firmware-Image vollständig geprüft und bestätigt.");
-    log("Han startet jetzt mit der neuen Firmware neu. USB-Verbindung zunächst bestehen lassen.");
-    wifiStatus.textContent = "Firmware-Update erfolgreich bestätigt. Han startet neu.";
+    log("Han startet jetzt neu. Warte auf die Bestätigung der vollständig gestarteten Firmware (maximal 180 Sekunden) …");
+    wifiStatus.textContent = "Firmware geprüft. Warte auf den Neustart von Han …";
+
+    // Den bestehenden seriellen Reader offen halten, bis setup() HAN_BOOT_OK sendet.
+    await waitForExpectedLine(reader, "HAN_BOOT_OK", 180000, receiveState);
+    bootConfirmed = true;
+    log("Neustart erfolgreich: Han hat seine Startsequenz abgeschlossen und HAN_BOOT_OK gesendet.");
+    wifiStatus.textContent = "Firmware-Update und Neustart erfolgreich abgeschlossen.";
   } catch (error) {
     log("USB-Firmware-Update fehlgeschlagen: " + (error.message || error));
     wifiStatus.textContent = error.message || "USB-Firmware-Update fehlgeschlagen.";
-    if (beginCommandSent && !endCommandSent && writer) {
+    if (updateStarted && !endCommandSent && writer) {
       try {
         await sendSerialLine(writer, "FW_ABORT");
         log("FW_ABORT gesendet. Han verwirft den unvollständigen Update-Vorgang.");
@@ -444,7 +450,10 @@ firmwareUpdateButton.addEventListener("click", async () => {
         log("FW_ABORT konnte nicht übertragen werden. Han bricht einen abgebrochenen Transfer spätestens nach dem Timeout ab.");
       }
     } else if (endCommandSent && !updateConfirmed) {
-      log("Die Abschlussbestätigung fehlt. Bitte Han nicht ausschalten; zuerst den Neustart und den Firmware-Start abwarten.");
+      log("Die Firmware-Abschlussbestätigung FW_OK fehlt. Bitte Han nicht ausschalten; den Zustand zuerst prüfen.");
+    } else if (updateConfirmed && !bootConfirmed) {
+      log("FW_OK wurde empfangen, aber HAN_BOOT_OK fehlt. Die Firmware wurde angenommen; der erfolgreiche Neustart konnte nicht bestätigt werden. Bitte Han und die USB-Verbindung prüfen.");
+      wifiStatus.textContent = "Firmware angenommen, Neustart aber nicht bestätigt. Bitte Han prüfen.";
     }
   } finally {
     if (reader) {
