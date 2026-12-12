@@ -10583,7 +10583,7 @@ async function waitForExpectedLine(reader, expectedLine, timeoutMs, receiveState
       clearTimeout(timeoutHandle);
     }
     if (result.done) {
-      throw new Error("Die serielle Verbindung wurde w\xE4hrend der Kommunikation mit Han geschlossen.");
+      throw new Error("Die serielle Verbindung wurde w\xE4hrend der WLAN-Einrichtung geschlossen.");
     }
     receiveState.text += receiveState.decoder.decode(result.value, { stream: true });
     const chunks = receiveState.text.split(/\r?\n/);
@@ -10634,9 +10634,10 @@ firmwareUpdateButton.addEventListener("click", async () => {
   setFlashingState(true);
   let reader;
   let writer;
-  let beginCommandSent = false;
+  let updateStarted = false;
   let endCommandSent = false;
   let updateConfirmed = false;
+  let bootConfirmed = false;
   try {
     if (!serialPort.readable || !serialPort.writable) throw new Error("Der serielle USB-Port ist nicht vollst\xE4ndig ge\xF6ffnet. Bitte erneut verbinden.");
     const { data, crc } = await loadFirmwareForUpdate();
@@ -10645,8 +10646,8 @@ firmwareUpdateButton.addEventListener("click", async () => {
     const receiveState = { text: "", lines: [], decoder: new TextDecoder() };
     const crcText = crc.toString(16).padStart(8, "0");
     await sendSerialLine(writer, "FW_BEGIN " + data.byteLength + " " + crcText);
-    beginCommandSent = true;
     await waitForExpectedLine(reader, "FW_READY", 2e4, receiveState);
+    updateStarted = true;
     log("Han hat den OTA-Update-Slot vorbereitet. \xDCbertrage Firmware \u2026");
     const chunkSize = 1024;
     let lastMilestone = -1;
@@ -10669,12 +10670,16 @@ firmwareUpdateButton.addEventListener("click", async () => {
     await waitForExpectedLine(reader, "FW_OK", 3e4, receiveState);
     updateConfirmed = true;
     log("Han hat das Firmware-Image vollst\xE4ndig gepr\xFCft und best\xE4tigt.");
-    log("Han startet jetzt mit der neuen Firmware neu. USB-Verbindung zun\xE4chst bestehen lassen.");
-    wifiStatus.textContent = "Firmware-Update erfolgreich best\xE4tigt. Han startet neu.";
+    log("Han startet jetzt neu. Warte auf die Best\xE4tigung der vollst\xE4ndig gestarteten Firmware (maximal 180 Sekunden) \u2026");
+    wifiStatus.textContent = "Firmware gepr\xFCft. Warte auf den Neustart von Han \u2026";
+    await waitForExpectedLine(reader, "HAN_BOOT_OK", 18e4, receiveState);
+    bootConfirmed = true;
+    log("Neustart erfolgreich: Han hat seine Startsequenz abgeschlossen und HAN_BOOT_OK gesendet.");
+    wifiStatus.textContent = "Firmware-Update und Neustart erfolgreich abgeschlossen.";
   } catch (error) {
     log("USB-Firmware-Update fehlgeschlagen: " + (error.message || error));
     wifiStatus.textContent = error.message || "USB-Firmware-Update fehlgeschlagen.";
-    if (beginCommandSent && !endCommandSent && writer) {
+    if (updateStarted && !endCommandSent && writer) {
       try {
         await sendSerialLine(writer, "FW_ABORT");
         log("FW_ABORT gesendet. Han verwirft den unvollst\xE4ndigen Update-Vorgang.");
@@ -10682,7 +10687,10 @@ firmwareUpdateButton.addEventListener("click", async () => {
         log("FW_ABORT konnte nicht \xFCbertragen werden. Han bricht einen abgebrochenen Transfer sp\xE4testens nach dem Timeout ab.");
       }
     } else if (endCommandSent && !updateConfirmed) {
-      log("Die Abschlussbest\xE4tigung fehlt. Bitte Han nicht ausschalten; zuerst den Neustart und den Firmware-Start abwarten.");
+      log("Die Firmware-Abschlussbest\xE4tigung FW_OK fehlt. Bitte Han nicht ausschalten; den Zustand zuerst pr\xFCfen.");
+    } else if (updateConfirmed && !bootConfirmed) {
+      log("FW_OK wurde empfangen, aber HAN_BOOT_OK fehlt. Die Firmware wurde angenommen; der erfolgreiche Neustart konnte nicht best\xE4tigt werden. Bitte Han und die USB-Verbindung pr\xFCfen.");
+      wifiStatus.textContent = "Firmware angenommen, Neustart aber nicht best\xE4tigt. Bitte Han pr\xFCfen.";
     }
   } finally {
     if (reader) {
