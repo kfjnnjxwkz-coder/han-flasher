@@ -10309,6 +10309,7 @@ var bootloaderButton = document.querySelector("#bootloaderButton");
 var disconnectButton = document.querySelector("#disconnectButton");
 var clearLogButton = document.querySelector("#clearLogButton");
 var firstInstallButton = document.querySelector("#firstInstallButton");
+var firmwareUpdateButton = document.querySelector("#firmwareUpdateButton");
 var provisionWifiButton = document.querySelector("#provisionWifiButton");
 var wifiSsidInput = document.querySelector("#wifiSsid");
 var wifiPasswordInput = document.querySelector("#wifiPassword");
@@ -10355,9 +10356,10 @@ function updateControls() {
   bootloaderButton.disabled = isConnecting || isFlashing || isProvisioning || bootloaderConnected || !("serial" in navigator);
   disconnectButton.disabled = !connected || isFlashing || isProvisioning;
   firstInstallButton.disabled = !bootloaderConnected || !isSupportedTarget() || isFlashing;
-  wifiSsidInput.disabled = !appConnected || isProvisioning;
-  wifiPasswordInput.disabled = !appConnected || isProvisioning;
-  provisionWifiButton.disabled = !appConnected || isProvisioning;
+  firmwareUpdateButton.disabled = !appConnected || isFlashing || isProvisioning;
+  wifiSsidInput.disabled = !appConnected || isProvisioning || isFlashing;
+  wifiPasswordInput.disabled = !appConnected || isProvisioning || isFlashing;
+  provisionWifiButton.disabled = !appConnected || isProvisioning || isFlashing;
 }
 function setConnectionState(mode, label) {
   connectionMode = mode;
@@ -10565,8 +10567,8 @@ async function waitForExpectedLine(reader, expectedLine, timeoutMs, receiveState
       if (!line) continue;
       log("ESP \u2192 Browser: " + line);
       if (line === expectedLine) return;
-      if (line === "WIFI_ERROR" || line.startsWith("WIFI_ERROR=")) {
-        throw new Error("Han meldet einen WLAN-Konfigurationsfehler: " + line);
+      if (line.startsWith("WIFI_ERROR") || line.startsWith("FW_ERROR:") || line.startsWith("USB_ERROR:")) {
+        throw new Error("Han meldet einen Fehler: " + line);
       }
     }
     const remaining = deadline - Date.now();
@@ -10581,7 +10583,7 @@ async function waitForExpectedLine(reader, expectedLine, timeoutMs, receiveState
       clearTimeout(timeoutHandle);
     }
     if (result.done) {
-      throw new Error("Die serielle Verbindung wurde w\xE4hrend der WLAN-Einrichtung geschlossen.");
+      throw new Error("Die serielle Verbindung wurde w\xE4hrend der Kommunikation mit Han geschlossen.");
     }
     receiveState.text += receiveState.decoder.decode(result.value, { stream: true });
     const chunks = receiveState.text.split(/\r?\n/);
@@ -10594,6 +10596,106 @@ async function sendSerialLine(writer, line) {
   log("Browser \u2192 ESP: " + (line.startsWith("PASS=") ? "PASS=[verdeckt]" : line));
   await writer.write(new TextEncoder().encode(line + "\n"));
 }
+function calculateCrc32(data) {
+  let crc = 4294967295;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data[i];
+    for (let bit = 0; bit < 8; bit++) {
+      crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
+    }
+  }
+  return (crc ^ 4294967295) >>> 0;
+}
+async function loadFirmwareForUpdate() {
+  const item = FLASH_IMAGES.find((image) => image.name === "firmware.bin");
+  if (!item) throw new Error("firmware.bin ist in der Image-Konfiguration nicht eingetragen.");
+  log("Lade " + item.name + " f\xFCr das USB-Firmware-Update \u2026");
+  const url = new URL(item.path, document.baseURI);
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error("firmware.bin konnte nicht geladen werden (HTTP " + response.status + ").");
+  const data = new Uint8Array(await response.arrayBuffer());
+  const maxAppSize = 1966080;
+  if (data.byteLength === 0 || data.byteLength > maxAppSize) {
+    throw new Error("Ung\xFCltige Firmware-Gr\xF6\xDFe: " + data.byteLength + " Bytes. Der OTA-App-Slot fasst maximal " + maxAppSize + " Bytes.");
+  }
+  const crc = calculateCrc32(data);
+  log("Firmware gepr\xFCft: " + data.byteLength.toLocaleString("de-DE") + " Bytes \xB7 CRC32 " + crc.toString(16).padStart(8, "0").toUpperCase());
+  return { data, crc };
+}
+firmwareUpdateButton.addEventListener("click", async () => {
+  if (connectionMode !== "application" || !serialPort || isFlashing || isProvisioning) return;
+  const accepted = window.confirm(
+    "USB-Firmware-Update f\xFCr Han starten?\n\nEs wird ausschlie\xDFlich die Programm-Firmware \xFCber den OTA-Slot aktualisiert. WLAN-Zugangsdaten im NVS und Dateien in LittleFS (einschlie\xDFlich der Servo-Kalibrierung) werden nicht gel\xF6scht.\n\nHan w\xE4hrend des Updates nicht vom USB trennen."
+  );
+  if (!accepted) {
+    log("USB-Firmware-Update vom Benutzer abgebrochen. Han blieb unver\xE4ndert.");
+    return;
+  }
+  setFlashingState(true);
+  let reader;
+  let writer;
+  let beginCommandSent = false;
+  let endCommandSent = false;
+  let updateConfirmed = false;
+  try {
+    if (!serialPort.readable || !serialPort.writable) throw new Error("Der serielle USB-Port ist nicht vollst\xE4ndig ge\xF6ffnet. Bitte erneut verbinden.");
+    const { data, crc } = await loadFirmwareForUpdate();
+    reader = serialPort.readable.getReader();
+    writer = serialPort.writable.getWriter();
+    const receiveState = { text: "", lines: [], decoder: new TextDecoder() };
+    const crcText = crc.toString(16).padStart(8, "0");
+    await sendSerialLine(writer, "FW_BEGIN " + data.byteLength + " " + crcText);
+    beginCommandSent = true;
+    await waitForExpectedLine(reader, "FW_READY", 2e4, receiveState);
+    log("Han hat den OTA-Update-Slot vorbereitet. \xDCbertrage Firmware \u2026");
+    const chunkSize = 1024;
+    let lastMilestone = -1;
+    for (let offset = 0; offset < data.byteLength; offset += chunkSize) {
+      const end = Math.min(offset + chunkSize, data.byteLength);
+      const chunk = data.subarray(offset, end);
+      await sendSerialLine(writer, "FW_CHUNK " + chunk.byteLength);
+      await waitForExpectedLine(reader, "FW_CHUNK_READY", 1e4, receiveState);
+      await writer.write(chunk);
+      await waitForExpectedLine(reader, "FW_CHUNK_OK " + end, 2e4, receiveState);
+      const percent = Math.floor(end / data.byteLength * 100);
+      const milestone = Math.floor(percent / 10) * 10;
+      if (milestone !== lastMilestone) {
+        lastMilestone = milestone;
+        log("Firmware-\xDCbertragung: " + Math.min(milestone, 100) + " %");
+      }
+    }
+    await sendSerialLine(writer, "FW_END");
+    endCommandSent = true;
+    await waitForExpectedLine(reader, "FW_OK", 3e4, receiveState);
+    updateConfirmed = true;
+    log("Han hat das Firmware-Image vollst\xE4ndig gepr\xFCft und best\xE4tigt.");
+    log("Han startet jetzt mit der neuen Firmware neu. USB-Verbindung zun\xE4chst bestehen lassen.");
+    wifiStatus.textContent = "Firmware-Update erfolgreich best\xE4tigt. Han startet neu.";
+  } catch (error) {
+    log("USB-Firmware-Update fehlgeschlagen: " + (error.message || error));
+    wifiStatus.textContent = error.message || "USB-Firmware-Update fehlgeschlagen.";
+    if (beginCommandSent && !endCommandSent && writer) {
+      try {
+        await sendSerialLine(writer, "FW_ABORT");
+        log("FW_ABORT gesendet. Han verwirft den unvollst\xE4ndigen Update-Vorgang.");
+      } catch {
+        log("FW_ABORT konnte nicht \xFCbertragen werden. Han bricht einen abgebrochenen Transfer sp\xE4testens nach dem Timeout ab.");
+      }
+    } else if (endCommandSent && !updateConfirmed) {
+      log("Die Abschlussbest\xE4tigung fehlt. Bitte Han nicht ausschalten; zuerst den Neustart und den Firmware-Start abwarten.");
+    }
+  } finally {
+    if (reader) {
+      try {
+        await reader.cancel();
+      } catch {
+      }
+      reader.releaseLock();
+    }
+    if (writer) writer.releaseLock();
+    setFlashingState(false);
+  }
+});
 function validateWifiCredentials(ssid, password) {
   const encoder = new TextEncoder();
   if (!ssid || !ssid.trim()) throw new Error("Bitte den WLAN-Namen (SSID) eingeben.");
@@ -10605,7 +10707,7 @@ function validateWifiCredentials(ssid, password) {
   }
 }
 provisionWifiButton.addEventListener("click", async () => {
-  if (connectionMode !== "application" || !serialPort || isProvisioning) return;
+  if (connectionMode !== "application" || !serialPort || isProvisioning || isFlashing) return;
   const ssid = wifiSsidInput.value;
   const password = wifiPasswordInput.value;
   try {
