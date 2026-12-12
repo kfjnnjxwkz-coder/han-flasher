@@ -24,7 +24,7 @@ const FLASH_IMAGES = [
 ];
 
 const FLASH_SIZE_BYTES = 4 * 1024 * 1024;
-const SERIAL_OPTIONS = { baudRate: 230400, bufferSize: 65536 };
+const SERIAL_OPTIONS = { baudRate: 115200, bufferSize: 65536 };
 
 let serialPort = null;
 let transport = null;
@@ -129,9 +129,9 @@ async function openApplicationSerial(port) {
   esploader = null;
   detectedChipName = "";
   detectedFlashSize = "";
-  setConnectionState("application", "USB verbunden · Han-Betriebsmodus · 230400 Baud");
+  setConnectionState("application", "USB verbunden · Han-Betriebsmodus · 115200 Baud");
   wifiStatus.textContent = "USB-Verbindung zu Han ist bereit. WLAN-Zugangsdaten können übertragen werden.";
-  log("Serielle Verbindung zur laufenden Han-Firmware geöffnet (230400 Baud).");
+  log("Serielle Verbindung zur laufenden Han-Firmware geöffnet (115200 Baud).");
 }
 
 async function enterBootloader() {
