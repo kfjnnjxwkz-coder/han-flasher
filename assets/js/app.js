@@ -409,7 +409,7 @@ firmwareUpdateButton.addEventListener("click", async () => {
     updateStarted = true;
     log("Han hat den OTA-Update-Slot vorbereitet. Übertrage Firmware …");
 
-    const chunkSize = 1024;
+    const chunkSize = 4096;
     let lastMilestone = -1;
     for (let offset = 0; offset < data.byteLength; offset += chunkSize) {
       const end = Math.min(offset + chunkSize, data.byteLength);
