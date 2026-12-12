@@ -5,6 +5,7 @@ const bootloaderButton = document.querySelector("#bootloaderButton");
 const disconnectButton = document.querySelector("#disconnectButton");
 const clearLogButton = document.querySelector("#clearLogButton");
 const firstInstallButton = document.querySelector("#firstInstallButton");
+const firmwareUpdateButton = document.querySelector("#firmwareUpdateButton");
 const provisionWifiButton = document.querySelector("#provisionWifiButton");
 const wifiSsidInput = document.querySelector("#wifiSsid");
 const wifiPasswordInput = document.querySelector("#wifiPassword");
@@ -60,9 +61,10 @@ function updateControls() {
   bootloaderButton.disabled = isConnecting || isFlashing || isProvisioning || bootloaderConnected || !("serial" in navigator);
   disconnectButton.disabled = !connected || isFlashing || isProvisioning;
   firstInstallButton.disabled = !bootloaderConnected || !isSupportedTarget() || isFlashing;
-  wifiSsidInput.disabled = !appConnected || isProvisioning;
-  wifiPasswordInput.disabled = !appConnected || isProvisioning;
-  provisionWifiButton.disabled = !appConnected || isProvisioning;
+  firmwareUpdateButton.disabled = !appConnected || isFlashing || isProvisioning;
+  wifiSsidInput.disabled = !appConnected || isProvisioning || isFlashing;
+  wifiPasswordInput.disabled = !appConnected || isProvisioning || isFlashing;
+  provisionWifiButton.disabled = !appConnected || isProvisioning || isFlashing;
 }
 
 function setConnectionState(mode, label) {
@@ -310,8 +312,8 @@ async function waitForExpectedLine(reader, expectedLine, timeoutMs, receiveState
       if (!line) continue;
       log("ESP → Browser: " + line);
       if (line === expectedLine) return;
-      if (line === "WIFI_ERROR" || line.startsWith("WIFI_ERROR=")) {
-        throw new Error("Han meldet einen WLAN-Konfigurationsfehler: " + line);
+      if (line.startsWith("WIFI_ERROR") || line.startsWith("FW_ERROR:") || line.startsWith("USB_ERROR:")) {
+        throw new Error("Han meldet einen Fehler: " + line);
       }
     }
 
@@ -329,7 +331,7 @@ async function waitForExpectedLine(reader, expectedLine, timeoutMs, receiveState
     }
 
     if (result.done) {
-      throw new Error("Die serielle Verbindung wurde während der WLAN-Einrichtung geschlossen.");
+      throw new Error("Die serielle Verbindung wurde während der Kommunikation mit Han geschlossen.");
     }
 
     receiveState.text += receiveState.decoder.decode(result.value, { stream: true });
@@ -346,6 +348,114 @@ async function sendSerialLine(writer, line) {
   await writer.write(new TextEncoder().encode(line + "\n"));
 }
 
+
+function calculateCrc32(data) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data[i];
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc & 1) ? ((crc >>> 1) ^ 0xEDB88320) : (crc >>> 1);
+    }
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+async function loadFirmwareForUpdate() {
+  const item = FLASH_IMAGES.find(image => image.name === "firmware.bin");
+  if (!item) throw new Error("firmware.bin ist in der Image-Konfiguration nicht eingetragen.");
+  log("Lade " + item.name + " für das USB-Firmware-Update …");
+  const url = new URL(item.path, document.baseURI);
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error("firmware.bin konnte nicht geladen werden (HTTP " + response.status + ").");
+  const data = new Uint8Array(await response.arrayBuffer());
+  const maxAppSize = 0x1E0000;
+  if (data.byteLength === 0 || data.byteLength > maxAppSize) {
+    throw new Error("Ungültige Firmware-Größe: " + data.byteLength + " Bytes. Der OTA-App-Slot fasst maximal " + maxAppSize + " Bytes.");
+  }
+  const crc = calculateCrc32(data);
+  log("Firmware geprüft: " + data.byteLength.toLocaleString("de-DE") + " Bytes · CRC32 " + crc.toString(16).padStart(8, "0").toUpperCase());
+  return { data, crc };
+}
+
+firmwareUpdateButton.addEventListener("click", async () => {
+  if (connectionMode !== "application" || !serialPort || isFlashing || isProvisioning) return;
+  const accepted = window.confirm(
+    "USB-Firmware-Update für Han starten?\n\n" +
+    "Es wird ausschließlich die Programm-Firmware über den OTA-Slot aktualisiert. " +
+    "WLAN-Zugangsdaten im NVS und Dateien in LittleFS (einschließlich der Servo-Kalibrierung) " +
+    "werden nicht gelöscht.\n\nHan während des Updates nicht vom USB trennen."
+  );
+  if (!accepted) {
+    log("USB-Firmware-Update vom Benutzer abgebrochen. Han blieb unverändert.");
+    return;
+  }
+
+  setFlashingState(true);
+  let reader;
+  let writer;
+  let beginCommandSent = false;
+  let endCommandSent = false;
+  let updateConfirmed = false;
+  try {
+    if (!serialPort.readable || !serialPort.writable) throw new Error("Der serielle USB-Port ist nicht vollständig geöffnet. Bitte erneut verbinden.");
+    const { data, crc } = await loadFirmwareForUpdate();
+    reader = serialPort.readable.getReader();
+    writer = serialPort.writable.getWriter();
+    const receiveState = { text: "", lines: [], decoder: new TextDecoder() };
+
+    const crcText = crc.toString(16).padStart(8, "0");
+    await sendSerialLine(writer, "FW_BEGIN " + data.byteLength + " " + crcText);
+    beginCommandSent = true;
+    await waitForExpectedLine(reader, "FW_READY", 20000, receiveState);
+    log("Han hat den OTA-Update-Slot vorbereitet. Übertrage Firmware …");
+
+    const chunkSize = 1024;
+    let lastMilestone = -1;
+    for (let offset = 0; offset < data.byteLength; offset += chunkSize) {
+      const end = Math.min(offset + chunkSize, data.byteLength);
+      const chunk = data.subarray(offset, end);
+      await sendSerialLine(writer, "FW_CHUNK " + chunk.byteLength);
+      await waitForExpectedLine(reader, "FW_CHUNK_READY", 10000, receiveState);
+      await writer.write(chunk);
+      await waitForExpectedLine(reader, "FW_CHUNK_OK " + end, 20000, receiveState);
+      const percent = Math.floor((end / data.byteLength) * 100);
+      const milestone = Math.floor(percent / 10) * 10;
+      if (milestone !== lastMilestone) {
+        lastMilestone = milestone;
+        log("Firmware-Übertragung: " + Math.min(milestone, 100) + " %");
+      }
+    }
+
+    await sendSerialLine(writer, "FW_END");
+    endCommandSent = true;
+    await waitForExpectedLine(reader, "FW_OK", 30000, receiveState);
+    updateConfirmed = true;
+    log("Han hat das Firmware-Image vollständig geprüft und bestätigt.");
+    log("Han startet jetzt mit der neuen Firmware neu. USB-Verbindung zunächst bestehen lassen.");
+    wifiStatus.textContent = "Firmware-Update erfolgreich bestätigt. Han startet neu.";
+  } catch (error) {
+    log("USB-Firmware-Update fehlgeschlagen: " + (error.message || error));
+    wifiStatus.textContent = error.message || "USB-Firmware-Update fehlgeschlagen.";
+    if (beginCommandSent && !endCommandSent && writer) {
+      try {
+        await sendSerialLine(writer, "FW_ABORT");
+        log("FW_ABORT gesendet. Han verwirft den unvollständigen Update-Vorgang.");
+      } catch {
+        log("FW_ABORT konnte nicht übertragen werden. Han bricht einen abgebrochenen Transfer spätestens nach dem Timeout ab.");
+      }
+    } else if (endCommandSent && !updateConfirmed) {
+      log("Die Abschlussbestätigung fehlt. Bitte Han nicht ausschalten; zuerst den Neustart und den Firmware-Start abwarten.");
+    }
+  } finally {
+    if (reader) {
+      try { await reader.cancel(); } catch { /* Han may already have rebooted. */ }
+      reader.releaseLock();
+    }
+    if (writer) writer.releaseLock();
+    setFlashingState(false);
+  }
+});
+
 function validateWifiCredentials(ssid, password) {
   const encoder = new TextEncoder();
   if (!ssid || !ssid.trim()) throw new Error("Bitte den WLAN-Namen (SSID) eingeben.");
@@ -358,7 +468,7 @@ function validateWifiCredentials(ssid, password) {
 }
 
 provisionWifiButton.addEventListener("click", async () => {
-  if (connectionMode !== "application" || !serialPort || isProvisioning) return;
+  if (connectionMode !== "application" || !serialPort || isProvisioning || isFlashing) return;
 
   const ssid = wifiSsidInput.value;
   const password = wifiPasswordInput.value;
