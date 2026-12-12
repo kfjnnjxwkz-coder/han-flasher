@@ -10326,7 +10326,7 @@ var FLASH_IMAGES = [
   { name: "littlefs.bin", path: "assets/firmware/littlefs.bin", address: 3997696, size: 196608 }
 ];
 var FLASH_SIZE_BYTES = 4 * 1024 * 1024;
-var SERIAL_OPTIONS = { baudRate: 115200, bufferSize: 65536 };
+var SERIAL_OPTIONS = { baudRate: 230400, bufferSize: 65536 };
 var serialPort = null;
 var transport = null;
 var esploader = null;
@@ -10412,9 +10412,9 @@ async function openApplicationSerial(port) {
   esploader = null;
   detectedChipName = "";
   detectedFlashSize = "";
-  setConnectionState("application", "USB verbunden \xB7 Han-Betriebsmodus \xB7 115200 Baud");
+  setConnectionState("application", "USB verbunden \xB7 Han-Betriebsmodus \xB7 230400 Baud");
   wifiStatus.textContent = "USB-Verbindung zu Han ist bereit. WLAN-Zugangsdaten k\xF6nnen \xFCbertragen werden.";
-  log("Serielle Verbindung zur laufenden Han-Firmware ge\xF6ffnet (115200 Baud).");
+  log("Serielle Verbindung zur laufenden Han-Firmware ge\xF6ffnet (230400 Baud).");
 }
 async function enterBootloader() {
   if (isConnecting || isFlashing || isProvisioning || connectionMode === "bootloader") return;
