@@ -70,6 +70,13 @@
           <li>Nur der inaktive OTA-App-Slot darf beschrieben werden</li>
         </ul>
         <button class="button primary" id="firmwareUpdateButton" disabled>Firmware über USB aktualisieren</button>
+        <div class="update-progress" id="updateProgress" hidden>
+          <div class="update-progress-heading">
+            <span id="updateProgressLabel">Warte auf Update …</span>
+            <strong id="updateProgressPercent">0 %</strong>
+          </div>
+          <progress id="updateProgressBar" max="100" value="0" aria-label="Firmware-Update-Fortschritt"></progress>
+        </div>
         <p class="hint">Han muss im normalen Betriebsmodus per USB verbunden sein. Das Update verwendet den OTA-App-Slot; NVS und LittleFS bleiben unangetastet.</p>
       </article>
     </section>
@@ -111,5 +118,49 @@ Noch keine Verbindung hergestellt.</pre>
     </footer>
   </main>
   <script type="module" src="assets/js/app.bundle.js"></script>
+  <script>
+    (() => {
+      const button = document.querySelector("#firmwareUpdateButton");
+      const log = document.querySelector("#logOutput");
+      const progress = document.querySelector("#updateProgress");
+      const bar = document.querySelector("#updateProgressBar");
+      const percent = document.querySelector("#updateProgressPercent");
+      const label = document.querySelector("#updateProgressLabel");
+
+      function setProgress(value, message) {
+        const bounded = Math.max(0, Math.min(100, value));
+        progress.hidden = false;
+        bar.value = bounded;
+        percent.textContent = Math.round(bounded) + " %";
+        if (message) label.textContent = message;
+      }
+
+      button.addEventListener("click", () => {
+        setProgress(0, "Firmware wird vorbereitet …");
+      });
+
+      const observer = new MutationObserver(() => {
+        const content = log.textContent;
+        const matches = [...content.matchAll(/Firmware-Übertragung:\s*(\d+)\s*%/g)];
+        if (matches.length) {
+          const value = Number(matches[matches.length - 1][1]);
+          setProgress(value, value >= 100 ? "Firmware übertragen · Prüfe Image …" : "Firmware wird übertragen …");
+        }
+
+        if (content.includes("Han startet jetzt neu.") || content.includes("Warte auf die Bestätigung der vollständig gestarteten Firmware")) {
+          const current = Number(bar.value);
+          setProgress(Math.max(current, 100), "Firmware übertragen · Warte auf Neustart …");
+        }
+        if (content.includes("Neustart erfolgreich: Han hat seine Startsequenz abgeschlossen")) {
+          setProgress(100, "Update und Neustart erfolgreich");
+        }
+        if (content.includes("Neustart aber nicht bestätigt") || content.includes("USB-Firmware-Update fehlgeschlagen:")) {
+          label.textContent = "Update nicht vollständig bestätigt";
+        }
+      });
+
+      observer.observe(log, { childList: true, characterData: true, subtree: true });
+    })();
+  </script>
 </body>
 </html>
