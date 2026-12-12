@@ -14,7 +14,7 @@
         <span class="brand-mark">H</span>
         <span><strong>HAN</strong><small>ESP32 FLASHER</small></span>
       </a>
-      <span class="version">V0.3.0 · INITIAL INSTALLATION</span>
+      <span class="version">V0.4.0 · USB FIRMWARE UPDATE</span>
     </header>
 
     <section class="hero">
@@ -69,8 +69,8 @@
           <li>LittleFS-Dateien bleiben erhalten</li>
           <li>Nur der inaktive OTA-App-Slot darf beschrieben werden</li>
         </ul>
-        <button class="button muted" disabled>Update noch gesperrt</button>
-        <p class="hint">Der aktive OTA-Slot und das Boot-Verhalten müssen zuerst anhand der Han-Firmware geprüft werden.</p>
+        <button class="button primary" id="firmwareUpdateButton" disabled>Firmware über USB aktualisieren</button>
+        <p class="hint">Han muss im normalen Betriebsmodus per USB verbunden sein. Das Update verwendet den OTA-App-Slot; NVS und LittleFS bleiben unangetastet.</p>
       </article>
     </section>
 
