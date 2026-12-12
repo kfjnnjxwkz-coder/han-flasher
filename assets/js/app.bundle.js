@@ -10649,7 +10649,7 @@ firmwareUpdateButton.addEventListener("click", async () => {
     await waitForExpectedLine(reader, "FW_READY", 2e4, receiveState);
     updateStarted = true;
     log("Han hat den OTA-Update-Slot vorbereitet. \xDCbertrage Firmware \u2026");
-    const chunkSize = 1024;
+    const chunkSize = 4096;
     let lastMilestone = -1;
     for (let offset = 0; offset < data.byteLength; offset += chunkSize) {
       const end = Math.min(offset + chunkSize, data.byteLength);
