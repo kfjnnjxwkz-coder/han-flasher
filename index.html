@@ -120,12 +120,12 @@ Noch keine Verbindung hergestellt.</pre>
   <script type="module" src="assets/js/app.bundle.js"></script>
   <script>
     (() => {
-      const button = document.querySelector("#firmwareUpdateButton");
       const log = document.querySelector("#logOutput");
       const progress = document.querySelector("#updateProgress");
       const bar = document.querySelector("#updateProgressBar");
       const percent = document.querySelector("#updateProgressPercent");
       const label = document.querySelector("#updateProgressLabel");
+      let lastLength = log.textContent.length;
 
       function setProgress(value, message) {
         const bounded = Math.max(0, Math.min(100, value));
@@ -135,26 +135,46 @@ Noch keine Verbindung hergestellt.</pre>
         if (message) label.textContent = message;
       }
 
-      button.addEventListener("click", () => {
-        setProgress(0, "Firmware wird vorbereitet …");
-      });
+      function resetProgress() {
+        progress.hidden = true;
+        bar.value = 0;
+        percent.textContent = "0 %";
+        label.textContent = "Warte auf Update …";
+      }
 
       const observer = new MutationObserver(() => {
         const content = log.textContent;
-        const matches = [...content.matchAll(/Firmware-Übertragung:\s*(\d+)\s*%/g)];
+        if (content.length < lastLength) {
+          lastLength = content.length;
+          resetProgress();
+          return;
+        }
+
+        const added = content.slice(lastLength);
+        lastLength = content.length;
+        if (!added) return;
+
+        if (added.includes("USB-Firmware-Update vom Benutzer abgebrochen")) {
+          resetProgress();
+          return;
+        }
+        if (added.includes("Lade firmware.bin für das USB-Firmware-Update")) {
+          setProgress(0, "Firmware wird vorbereitet …");
+        }
+
+        const matches = [...added.matchAll(/Firmware-Übertragung:\s*(\d+)\s*%/g)];
         if (matches.length) {
           const value = Number(matches[matches.length - 1][1]);
           setProgress(value, value >= 100 ? "Firmware übertragen · Prüfe Image …" : "Firmware wird übertragen …");
         }
 
-        if (content.includes("Han startet jetzt neu.") || content.includes("Warte auf die Bestätigung der vollständig gestarteten Firmware")) {
-          const current = Number(bar.value);
-          setProgress(Math.max(current, 100), "Firmware übertragen · Warte auf Neustart …");
+        if (added.includes("Han startet jetzt neu.") || added.includes("Warte auf die Bestätigung der vollständig gestarteten Firmware")) {
+          setProgress(100, "Firmware übertragen · Warte auf Neustart …");
         }
-        if (content.includes("Neustart erfolgreich: Han hat seine Startsequenz abgeschlossen")) {
+        if (added.includes("Neustart erfolgreich: Han hat seine Startsequenz abgeschlossen")) {
           setProgress(100, "Update und Neustart erfolgreich");
         }
-        if (content.includes("Neustart aber nicht bestätigt") || content.includes("USB-Firmware-Update fehlgeschlagen:")) {
+        if (added.includes("Neustart aber nicht bestätigt") || added.includes("USB-Firmware-Update fehlgeschlagen:")) {
           label.textContent = "Update nicht vollständig bestätigt";
         }
       });
