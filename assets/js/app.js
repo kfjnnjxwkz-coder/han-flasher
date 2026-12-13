@@ -19,7 +19,7 @@ const FLASH_IMAGES = [
   { name: "bootloader.bin", path: "assets/firmware/bootloader.bin", address: 0x1000, size: 17536 },
   { name: "partitions.bin", path: "assets/firmware/partitions.bin", address: 0x8000, size: 3072 },
   { name: "boot_app0.bin", path: "assets/firmware/boot_app0.bin", address: 0xe000, size: 8192 },
-  { name: "firmware.bin", path: "assets/firmware/firmware.bin", address: 0x10000, size: 982224 },
+  { name: "firmware.bin", path: "assets/firmware/firmware.bin", address: 0x10000, size: 1009232 },
   { name: "littlefs.bin", path: "assets/firmware/littlefs.bin", address: 0x3d0000, size: 196608 },
 ];
 
